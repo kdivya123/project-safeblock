@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Rule History &amp; Audit — SafeBlock{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Rule History &amp; Audit Log</h1>
+    <p>Every suggested, approved, rejected, or undone rule is stored in SQLite so you can audit or roll back changes anytime.</p>
+  </div>
+</div>
+
+<section class="card">
+  <div class="card-header">
+    <h2>All Firewall Rules</h2>
+    <span class="kpi-hint">{{ all_rules|length }} total rule(s)</span>
+  </div>
+  {% if all_rules %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Rule</th>
+            <th>Syntax</th>
+            <th>Trial Replay Impact</th>
+            <th>Status</th>
+            <th>Updated</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for rule in all_rules %}
+            <tr>
+              <td><strong>{{ rule.name }}</strong><br><small>{{ rule.threat_category }}</small></td>
+              <td><span class="code-chip">{{ rule.rule_syntax }}</span></td>
+              <td>
+                {% if rule.replay %}
+                  <span class="badge badge-{{ rule.replay.risk_level }}">{{ rule.replay.risk_level }}</span>
+                  <small>{{ rule.replay.blocked_normal_flows }}/{{ rule.replay.total_normal_flows }} normal broken</small>
+                {% else %}
+                  <small>Not replayed</small>
+                {% endif %}
+              </td>
+              <td><span class="badge badge-{{ rule.status }}">{{ rule.status }}</span></td>
+              <td><small>{{ rule.updated_at }}</small></td>
+              <td>
+                <div class="actions-row" style="margin-top: 0;">
+                  <a class="btn btn-outline" href="{{ url_for('trial_room', rule_id=rule.id) }}">Trial Room</a>
+                  {% if rule.status == 'approved' %}
+                    <form method="post" action="{{ url_for('undo_rule', rule_id=rule.id) }}">
+                      <button type="submit" class="btn btn-warning">Undo</button>
+                    </form>
+                  {% else %}
+                    <form method="post" action="{{ url_for('restore_to_trial', rule_id=rule.id) }}">
+                      <button type="submit" class="btn btn-primary">Re-Test</button>
+                    </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty-state">No firewall rules recorded yet.</div>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-header">
+    <h2>Chronological Audit Trail</h2>
+  </div>
+  {% if audit_entries %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Timestamp (UTC)</th>
+            <th>Event</th>
+            <th>Rule</th>
+            <th>Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for entry in audit_entries %}
+            <tr>
+              <td><small>{{ entry.created_at }}</small></td>
+              <td><span class="badge badge-status">{{ entry.event_type }}</span></td>
+              <td>{{ entry.rule_name or ('Rule #' ~ entry.rule_id) }}</td>
+              <td>{{ entry.details }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty-state">Audit log is empty.</div>
+  {% endif %}
+</section>
+{% endblock %}

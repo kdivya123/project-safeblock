@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% block title %}Trial Room: {{ rule.name }} — SafeBlock{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Firewall Trial Room</h1>
+    <p>See exactly which genuine office or lab sessions this rule would break before you apply it.</p>
+  </div>
+  <div class="actions-row">
+    <a class="btn btn-outline" href="{{ url_for('dashboard') }}">&larr; Back to Dashboard</a>
+  </div>
+</div>
+
+{% set replay = rule.replay %}
+{% set risk = replay.risk_level if replay else 'CAUTION' %}
+
+<div class="verdict-banner verdict-{{ risk }}">
+  <div class="rule-top">
+    <div>
+      <span class="badge badge-{{ risk }}">
+        {% if risk == 'SAFE' %}Safe to Apply{% elif risk == 'HIGH_RISK' %}High Risk — Collateral Damage Detected{% else %}Caution{% endif %}
+      </span>
+      <span class="badge badge-{{ rule.status }}">Status: {{ rule.status }}</span>
+      <h2 class="verdict-title" style="margin-top: 0.45rem;">{{ rule.name }}</h2>
+    </div>
+    <span class="code-chip">{{ rule.rule_syntax }}</span>
+  </div>
+  <p style="margin: 0.35rem 0 0.6rem;">{{ rule.description }}</p>
+
+  {% if replay %}
+    <div class="meter-track">
+      {% set width_pct = replay.impact_percent if replay.impact_percent <= 100 else 100 %}
+      <div class="meter-fill meter-{{ risk }}" style="width: {{ width_pct }}%;"></div>
+    </div>
+    <p style="margin: 0.35rem 0 0; font-weight: 600;">
+      {{ replay.summary_text }}
+      ({{ replay.blocked_normal_flows }} / {{ replay.total_normal_flows }} normal flows affected — {{ replay.impact_percent }}%)
+    </p>
+  {% endif %}
+
+  <div class="actions-row">
+    {% if rule.status != 'approved' %}
+      <form method="post" action="{{ url_for('approve_rule', rule_id=rule.id) }}">
+        <button type="submit" class="btn {% if risk == 'SAFE' %}btn-safe{% else %}btn-primary{% endif %}">
+          Approve &amp; Apply Rule
+        </button>
+      </form>
+    {% else %}
+      <form method="post" action="{{ url_for('undo_rule', rule_id=rule.id) }}">
+        <button type="submit" class="btn btn-warning">Undo Applied Rule</button>
+      </form>
+    {% endif %}
+
+    {% if rule.status == 'suggested' %}
+      <form method="post" action="{{ url_for('reject_rule', rule_id=rule.id) }}">
+        <button type="submit" class="btn btn-danger">Reject Rule</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+{% if safer_alt %}
+  <div class="safer-box">
+    <div class="rule-top">
+      <div>
+        <strong>Safer Narrow Alternative Available</strong>
+        <p style="margin: 0.25rem 0 0.5rem;">
+          {{ safer_alt.reason }} — replaying normal traffic shows
+          <strong>{{ safer_alt.replay.blocked_normal_flows }} / {{ safer_alt.replay.total_normal_flows }}</strong>
+          normal sessions would break (<strong>{{ safer_alt.replay.risk_level }}</strong>).
+        </p>
+        <span class="code-chip">{{ safer_alt.rule_syntax }}</span>
+      </div>
+      <form method="post" action="{{ url_for('apply_safer_scope', rule_id=rule.id) }}">
+        <button type="submit" class="btn btn-safe">Apply Safer Scope &amp; Re-Test</button>
+      </form>
+    </div>
+  </div>
+{% endif %}
+
+<div class="grid-2">
+  <section class="card">
+    <div class="card-header">
+      <h2>Services That Would Break</h2>
+    </div>
+    {% if replay and replay.affected_services %}
+      <ul class="tag-list">
+        {% for item in replay.affected_services %}
+          <li class="tag-item"><strong>{{ item.service }}</strong>: {{ item.count }} session(s)</li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <div class="empty-state">No genuine services would be disrupted by this rule.</div>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <div class="card-header">
+      <h2>Office / Lab Hosts Affected</h2>
+    </div>
+    {% if replay and replay.affected_hosts %}
+      <ul class="tag-list">
+        {% for item in replay.affected_hosts %}
+          <li class="tag-item"><code>{{ item.host }}</code>: {{ item.count }} session(s)</li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <div class="empty-state">No legitimate office or lab hosts are impacted.</div>
+    {% endif %}
+  </section>
+</div>
+
+<section class="card">
+  <div class="card-header">
+    <h2>Refine Rule Scope &amp; Re-Test in Trial Room</h2>
+  </div>
+  <p class="rule-desc">Adjust source IP, destination IP, port, or protocol (or use <code>ANY</code>) and click Re-Test to replay normal traffic immediately.</p>
+  <form method="post" action="{{ url_for('retest_rule', rule_id=rule.id) }}">
+    <div class="form-grid">
+      <div class="form-group">
+        <label for="src_ip">Source IP / CIDR</label>
+        <input id="src_ip" name="src_ip" type="text" value="{{ rule.src_ip }}">
+      </div>
+      <div class="form-group">
+        <label for="dst_ip">Destination IP / CIDR</label>
+        <input id="dst_ip" name="dst_ip" type="text" value="{{ rule.dst_ip }}">
+      </div>
+      <div class="form-group">
+        <label for="dst_port">Destination Port</label>
+        <input id="dst_port" name="dst_port" type="text" value="{{ rule.dst_port }}">
+      </div>
+      <div class="form-group">
+        <label for="protocol">Protocol</label>
+        <select id="protocol" name="protocol">
+          {% for proto in ['ANY', 'TCP', 'UDP', 'ICMP'] %}
+            <option value="{{ proto }}" {% if rule.protocol == proto %}selected{% endif %}>{{ proto }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="actions-row" style="margin-top: 1rem;">
+      <button type="submit" class="btn btn-primary">Update Scope &amp; Replay Normal Traffic</button>
+    </div>
+  </form>
+</section>
+
+<section class="card">
+  <div class="card-header">
+    <h2>Sample Normal Sessions Blocked by This Rule</h2>
+    <span class="kpi-hint">Showing up to 25 impacted normal flows</span>
+  </div>
+  {% if replay and replay.broken_flows_sample %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>User / Source IP</th>
+            <th>Target</th>
+            <th>Service</th>
+            <th>Volume</th>
+            <th>Plain-English Impact</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for flow in replay.broken_flows_sample %}
+            <tr>
+              <td><code>{{ flow.src_ip }}</code></td>
+              <td><code>{{ flow.dst_ip }}:{{ flow.dst_port }}</code> ({{ flow.protocol }})</td>
+              <td>{{ flow.service_name }}</td>
+              <td>{{ flow.packet_count }} pkts / {{ flow.byte_count }} B</td>
+              <td>{{ flow.impact_note }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty-state">Zero normal sessions were matched during replay. This rule leaves legitimate traffic untouched.</div>
+  {% endif %}
+</section>
+{% endblock %}

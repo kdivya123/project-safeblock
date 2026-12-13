@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% block title %}Traffic &amp; Datasets — SafeBlock{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Traffic &amp; Datasets</h1>
+    <p>Import CIC-IDS2017 CSV files (Pandas) or raw packet captures (Scapy PCAP) to record baseline normal traffic and detect threats.</p>
+  </div>
+</div>
+
+<div class="grid-2">
+  <section class="card">
+    <div class="card-header">
+      <h2>Upload Traffic File (CSV or PCAP)</h2>
+    </div>
+    <form method="post" action="{{ url_for('upload_traffic') }}" enctype="multipart/form-data">
+      <div class="form-group" style="margin-bottom: 0.75rem;">
+        <label for="dataset_name">Dataset Label</label>
+        <input id="dataset_name" name="dataset_name" type="text" placeholder="e.g. Lab Monday Baseline or Incident Capture">
+      </div>
+      <div class="form-group" style="margin-bottom: 0.75rem;">
+        <label for="traffic_file">CIC-IDS2017 CSV or Scapy PCAP (.csv, .pcap, .pcapng)</label>
+        <input id="traffic_file" name="traffic_file" type="file" accept=".csv,.pcap,.pcapng" required>
+      </div>
+      <label class="checkbox-row">
+        <input type="checkbox" name="baseline_normal">
+        <span>Treat all flows in this file as recorded <strong>normal baseline traffic</strong></span>
+      </label>
+      <div class="actions-row" style="margin-top: 1rem;">
+        <button type="submit" class="btn btn-primary">Analyze &amp; Store in SQLite</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="card">
+    <div class="card-header">
+      <h2>Built-in Test Data (CIC-IDS2017 &amp; Scapy PCAP)</h2>
+    </div>
+    <p class="rule-desc">Quickly load bundled lab/office traffic datasets to try SafeBlock's detection and Trial Room replay.</p>
+    <div class="actions-row">
+      <form method="post" action="{{ url_for('load_sample_route', sample_kind='cic') }}">
+        <button type="submit" class="btn btn-primary">Load CIC-IDS2017 Sample CSV</button>
+      </form>
+      <form method="post" action="{{ url_for('load_sample_route', sample_kind='pcap') }}">
+        <button type="submit" class="btn btn-safe">Load Scapy Office PCAP</button>
+      </form>
+      <form method="post" action="{{ url_for('load_sample_route', sample_kind='reset') }}">
+        <button type="submit" class="btn btn-outline">Reset Demo Data</button>
+      </form>
+    </div>
+
+    <h3 style="margin: 1.25rem 0 0.5rem; font-size: 0.98rem;">Loaded Datasets</h3>
+    {% if datasets %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Type</th>
+              <th>Normal</th>
+              <th>Suspicious</th>
+              <th>Loaded</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for ds in datasets %}
+              <tr>
+                <td><strong>{{ ds.name }}</strong><br><small>{{ ds.filename }}</small></td>
+                <td><code>{{ ds.source_type }}</code></td>
+                <td>{{ ds.normal_flows }}</td>
+                <td>{{ ds.suspicious_flows }}</td>
+                <td><small>{{ ds.uploaded_at }}</small></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state">No datasets loaded yet.</div>
+    {% endif %}
+  </section>
+</div>
+
+<section class="card">
+  <div class="card-header">
+    <h2>Recorded Traffic Flows</h2>
+    <div class="actions-row" style="margin-top: 0;">
+      <a class="btn {% if filter_mode == 'all' %}btn-primary{% else %}btn-outline{% endif %}" href="{{ url_for('traffic_view', filter='all') }}">All</a>
+      <a class="btn {% if filter_mode == 'suspicious' %}btn-primary{% else %}btn-outline{% endif %}" href="{{ url_for('traffic_view', filter='suspicious') }}">Suspicious Only</a>
+      <a class="btn {% if filter_mode == 'normal' %}btn-primary{% else %}btn-outline{% endif %}" href="{{ url_for('traffic_view', filter='normal') }}">Normal Baseline</a>
+    </div>
+  </div>
+  {% if flows %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Classification</th>
+            <th>Source IP</th>
+            <th>Destination</th>
+            <th>Service</th>
+            <th>Packets</th>
+            <th>Bytes</th>
+            <th>Rate (pkt/s)</th>
+            <th>Dataset</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for flow in flows %}
+            <tr>
+              <td>
+                {% if flow.is_normal == 1 %}
+                  <span class="badge badge-SAFE">Normal</span>
+                {% else %}
+                  <span class="badge badge-HIGH_RISK">{{ flow.label }}</span>
+                {% endif %}
+              </td>
+              <td><code>{{ flow.src_ip }}</code></td>
+              <td><code>{{ flow.dst_ip }}:{{ flow.dst_port }}</code> ({{ flow.protocol }})</td>
+              <td>{{ flow.service_name }}</td>
+              <td>{{ flow.packet_count }}</td>
+              <td>{{ flow.byte_count }}</td>
+              <td>{{ flow.packets_per_sec }}</td>
+              <td><small>{{ flow.dataset_name }}</small></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty-state">No flows match the selected filter.</div>
+  {% endif %}
+</section>
+{% endblock %}

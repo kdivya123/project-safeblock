@@ -1,0 +1,198 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — SafeBlock{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Firewall Safety Dashboard</h1>
+    <p>Review suspicious traffic alerts, test proposed rules against normal office traffic, and approve or undo safely.</p>
+  </div>
+  <div class="actions-row">
+    <a class="btn btn-outline" href="{{ url_for('traffic_view') }}">Upload CSV / PCAP Traffic</a>
+  </div>
+</div>
+
+<section class="kpi-grid">
+  <div class="kpi-card">
+    <div class="kpi-label">Recorded Normal Flows</div>
+    <div class="kpi-value">{{ stats.normal_flows }}</div>
+    <div class="kpi-hint">Used to test rules in the Trial Room</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Flagged Suspicious Flows</div>
+    <div class="kpi-value">{{ stats.suspicious_flows }}</div>
+    <div class="kpi-hint">Across {{ stats.datasets }} loaded dataset(s)</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Pending Rule Trials</div>
+    <div class="kpi-value">{{ stats.suggested_rules }}</div>
+    <div class="kpi-hint">Waiting for your approval or rejection</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Active Approved Rules</div>
+    <div class="kpi-value">{{ stats.approved_rules }}</div>
+    <div class="kpi-hint">Every applied rule can be undone anytime</div>
+  </div>
+</section>
+
+<section class="card">
+  <div class="card-header">
+    <h2>Suggested Firewall Rules (Trial Room Ready)</h2>
+    <span class="kpi-hint">Replayed automatically against {{ stats.normal_flows }} normal flows</span>
+  </div>
+
+  {% if suggested_rules %}
+    <div class="rule-list">
+      {% for rule in suggested_rules %}
+        {% set risk = rule.replay.risk_level if rule.replay else 'CAUTION' %}
+        <div class="rule-item risk-{{ risk }}">
+          <div class="rule-top">
+            <div>
+              <div class="rule-title">{{ rule.name }}</div>
+              <span class="badge badge-{{ risk }}">
+                {% if risk == 'SAFE' %}Safe to Apply{% elif risk == 'HIGH_RISK' %}High Risk — Breaks Normal Traffic{% else %}Caution{% endif %}
+              </span>
+              <span class="badge badge-status">{{ rule.threat_category }}</span>
+            </div>
+            <span class="code-chip">{{ rule.rule_syntax }}</span>
+          </div>
+
+          <p class="rule-desc">{{ rule.description }}</p>
+
+          {% if rule.replay %}
+            <div class="replay-summary-line">
+              <strong>Trial Room Preview:</strong> {{ rule.replay.summary_text }}
+            </div>
+          {% endif %}
+
+          <div class="actions-row">
+            <a class="btn btn-primary" href="{{ url_for('trial_room', rule_id=rule.id) }}">
+              Open Trial Room &amp; Details
+            </a>
+            <form method="post" action="{{ url_for('approve_rule', rule_id=rule.id) }}">
+              <button type="submit" class="btn {% if risk == 'SAFE' %}btn-safe{% else %}btn-outline{% endif %}">
+                Approve Rule
+              </button>
+            </form>
+            <form method="post" action="{{ url_for('reject_rule', rule_id=rule.id) }}">
+              <button type="submit" class="btn btn-danger">Reject</button>
+            </form>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="empty-state">
+      No pending rule suggestions right now. <a href="{{ url_for('traffic_view') }}">Load sample data or upload traffic</a>, or test a custom rule below.
+    </div>
+  {% endif %}
+</section>
+
+<div class="grid-2">
+  <section class="card">
+    <div class="card-header">
+      <h2>Active Firewall Rules</h2>
+      <span class="kpi-hint">{{ approved_rules|length }} active</span>
+    </div>
+    {% if approved_rules %}
+      <div class="rule-list">
+        {% for rule in approved_rules %}
+          <div class="rule-item risk-{{ rule.replay.risk_level if rule.replay else 'SAFE' }}">
+            <div class="rule-top">
+              <div class="rule-title">{{ rule.name }}</div>
+              <span class="badge badge-approved">Active</span>
+            </div>
+            <div style="margin: 0.45rem 0;">
+              <span class="code-chip">{{ rule.rule_syntax }}</span>
+            </div>
+            <div class="actions-row">
+              <a class="btn btn-outline" href="{{ url_for('trial_room', rule_id=rule.id) }}">Inspect</a>
+              <form method="post" action="{{ url_for('undo_rule', rule_id=rule.id) }}">
+                <button type="submit" class="btn btn-warning">Undo Rule</button>
+              </form>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state">No rules applied yet. Test a suggested rule in the Trial Room first.</div>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <div class="card-header">
+      <h2>Test a Custom Rule in the Trial Room</h2>
+    </div>
+    <p class="rule-desc">Want to check what happens before blocking an IP, subnet, or port? Enter it here to replay normal traffic first.</p>
+    <form method="post" action="{{ url_for('create_custom_rule') }}">
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="custom_name">Rule Label</label>
+          <input id="custom_name" name="name" type="text" placeholder="e.g. Block Port 443 Test" required>
+        </div>
+        <div class="form-group">
+          <label for="custom_src">Source IP / CIDR</label>
+          <input id="custom_src" name="src_ip" type="text" value="ANY" placeholder="ANY or 192.168.10.25">
+        </div>
+        <div class="form-group">
+          <label for="custom_dst">Destination IP</label>
+          <input id="custom_dst" name="dst_ip" type="text" value="ANY" placeholder="ANY">
+        </div>
+        <div class="form-group">
+          <label for="custom_port">Destination Port</label>
+          <input id="custom_port" name="dst_port" type="text" value="ANY" placeholder="ANY, 22, or 80,443">
+        </div>
+        <div class="form-group">
+          <label for="custom_proto">Protocol</label>
+          <select id="custom_proto" name="protocol">
+            <option value="ANY">ANY</option>
+            <option value="TCP">TCP</option>
+            <option value="UDP">UDP</option>
+            <option value="ICMP">ICMP</option>
+          </select>
+        </div>
+      </div>
+      <div class="actions-row" style="margin-top: 1rem;">
+        <button type="submit" class="btn btn-primary">Simulate in Trial Room</button>
+      </div>
+    </form>
+  </section>
+</div>
+
+<section class="card">
+  <div class="card-header">
+    <h2>Recent Suspicious Traffic Alerts</h2>
+    <a href="{{ url_for('traffic_view', filter='suspicious') }}">View all suspicious flows &rarr;</a>
+  </div>
+  {% if recent_suspicious %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Source IP</th>
+            <th>Destination</th>
+            <th>Service</th>
+            <th>Label</th>
+            <th>Packets / Bytes</th>
+            <th>Reason</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for flow in recent_suspicious %}
+            <tr>
+              <td><code>{{ flow.src_ip }}</code></td>
+              <td><code>{{ flow.dst_ip }}:{{ flow.dst_port }}</code> ({{ flow.protocol }})</td>
+              <td>{{ flow.service_name }}</td>
+              <td><span class="badge badge-HIGH_RISK">{{ flow.label }}</span></td>
+              <td>{{ flow.packet_count }} pkts / {{ flow.byte_count }} B</td>
+              <td>{{ flow.threat_reason }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty-state">No suspicious traffic recorded.</div>
+  {% endif %}
+</section>
+{% endblock %}
